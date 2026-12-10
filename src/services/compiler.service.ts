@@ -62,7 +62,7 @@ function parseSimpleClause(clause: string): ConditionNode | null {
 function tryDeterministicCompile(text: string): CompiledBody | null {
   const out = parseOutcome(text);
   if (!out) return null;
-  if (/\b(?:or|either|not the case)\b/i.test(out.condText)) return null;
+  if (/\b(?:either|not the case)\b|\bor\b(?!\s+(?:more|less)\b)/i.test(out.condText)) return null;
   const parts = out.condText.split(/\s+and\s+/i);
   const nodes: ConditionNode[] = [];
   for (const p of parts) {
@@ -264,22 +264,23 @@ export async function compileRuleset(rawRuleset: Record<string, unknown>): Promi
   if (uncached.length > 0) {
     const client = getClient();
     const promptPayload = uncached.map((u) => ({ index: u.idx, text: u.text }));
-    const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
-    const perAttemptMs = Math.min(2200, env.LLM_TIMEOUT_MS);
+    const maxRetries = Math.max(1, env.LLM_MAX_RETRIES);
+    const perAttemptMs = Math.max(500, env.LLM_TIMEOUT_MS);
     let lastErr: unknown;
 
-    for (let attempt = 0; attempt < models.length; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 150));
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, env.LLM_RETRY_DELAY_MS));
+      const model = attempt % 2 === 1 && env.GEMINI_FALLBACK_MODEL ? env.GEMINI_FALLBACK_MODEL : env.GEMINI_MODEL;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), perAttemptMs);
       try {
         const resp = await client.models.generateContent({
-          model: models[attempt],
+          model,
           contents: JSON.stringify(promptPayload),
           config: {
             systemInstruction: SYSTEM_PROMPT,
             responseMimeType: "application/json",
-            temperature: 0,
+            temperature: env.LLM_TEMPERATURE,
             abortSignal: controller.signal,
           },
         });
