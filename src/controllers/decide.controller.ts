@@ -3,7 +3,7 @@ import { getSession, handleEvent } from "../services/session.service";
 import { validateEvent } from "../utils/validator.util";
 
 export const postDecide = async (req: Request, res: Response) => {
-  const err = validateEvent(req.body, getSession);
+  const err = await validateEvent(req.body, getSession);
   if (err) {
     res.status(err.status).json({ error: err.error });
     return;

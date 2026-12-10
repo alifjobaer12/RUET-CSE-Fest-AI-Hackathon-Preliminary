@@ -5,6 +5,7 @@ dotenv.config();
 export const env = {
   PORT: Number(process.env.PORT || 8000),
   NODE_ENV: process.env.NODE_ENV || "development",
+  MONGODB_URI: process.env.MONGODB_URI || "",
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
   GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
   GEMINI_FALLBACK_MODEL: process.env.GEMINI_FALLBACK_MODEL || "gemini-3.8-flash",

@@ -15,6 +15,7 @@ All notable changes to the **Night Watch** service are documented in this file.
 - Externalized all Gemini settings (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `LLM_TIMEOUT_MS`, `LLM_MAX_RETRIES`, `LLM_RETRY_DELAY_MS`, `LLM_TEMPERATURE`) into `.env`, `.env.example`, `src/config/env.config.ts`, and `src/services/compiler.service.ts`.
 - Added deterministic §1.7 rule parser (`src/utils/ruleParser.util.ts`) as zero-latency primary compiler before Gemini fallback.
 - Removed hardcoded `ENV` variables from `Dockerfile`; container now reads all runtime variables (including `GEMINI_API_KEY`) from `.env` via `docker-compose.yml` (`env_file: .env`) or `--env-file .env`.
+- Added MongoDB distributed session store (`src/config/mongo.config.ts`, `session.service.ts` with atomic `lockUntil` + `pendingSeqs` OOO polling) and Vercel entrypoint (`api/index.ts`, `vercel.json`) so concurrent/OOO requests share state across serverless instances when `MONGODB_URI` is set.
 
 ## [0.1.0] - 2026-12-10
 ### Added

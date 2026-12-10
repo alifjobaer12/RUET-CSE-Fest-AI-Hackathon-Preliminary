@@ -117,10 +117,10 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
   TRANSFER: ["customer", "account_id", "amount", "rail", "device_id", "geo", "counterparty"],
 };
 
-export function validateEvent(
+export async function validateEvent(
   body: unknown,
-  getSession: (id: string) => SessionState | undefined
-): ValidationError | null {
+  getSession: (id: string) => Promise<SessionState | undefined> | SessionState | undefined
+): Promise<ValidationError | null> {
   if (!isObj(body)) return { status: 400, error: "MALFORMED_JSON" };
 
   const envMissing = checkRequired(body, ["session_id", "seq", "type", "ts", "received_at"]);
@@ -272,7 +272,7 @@ export function validateEvent(
   }
 
   if (body.type !== "SESSION_START") {
-    const session = getSession(body.session_id);
+    const session = await getSession(body.session_id as string);
     if (!session) return { status: 400, error: "UNKNOWN_SESSION" };
 
     if (MONEY_IN_TYPES.has(body.type) || MONEY_OUT_TYPES.has(body.type)) {
