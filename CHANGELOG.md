@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to the **Night Watch** service are documented in this file.
+
+## [0.2.0] - 2026-12-10
+### Added
+- Implemented `src/utils/time.util.ts` and `src/utils/validator.util.ts` for Dhaka `+06:00` parsing and all six `400` validation errors.
+- Implemented `src/services/features.service.ts` and `src/services/evaluator.service.ts` covering all 8 built-in facts, ~34 `f.*` sliding-window features, strict JSON typing, and `facts` echoing.
+- Implemented `src/services/compiler.service.ts` using `gemini-3.5-flash-lite` with structured JSON output, `rule.text` in-memory caching, strict AST validation, and `422 COMPILATION_FAILED` handling.
+- Implemented `src/services/pipeline.service.ts`, `src/services/session.service.ts`, and `src/controllers/decide.controller.ts` for the 7-step decision pipeline, `1500 ms` OOO buffering, idempotency, and `409` responses.
+- Implemented `tests/night0.test.ts` (full `Night_Watch_Night_0.json` replay) and `tests/edges.test.ts` (30-request concurrency burst, OOO drop + `STALE_SEQ`, idempotency + `PAYLOAD_MISMATCH`, all `400`s).
+
+## [0.1.0] - 2026-12-10
+### Added
+- Analyzed the full Night Watch problem set (`Night_Watch_Problem_Statement.pdf`, `Night_Watch_Rule_Language.pdf`, `Night_Watch_Night_0.json`) in `PROBLEM_ANALYSIS.md`.
+- Created architecture and specification docs in `docs/`:
+  - `docs/ARCHITECTURE_AND_STATE.md`
+  - `docs/FEATURE_AND_FACT_SPEC.md`
+  - `docs/RULE_COMPILER_GUIDE.md`
+  - `docs/BUILD_CHECKLIST_AND_STACK.md`
+- Scaffolded Node.js + TypeScript (Express) project structure (`index.ts`, `src/app.ts`, `src/config/`, `src/controllers/`, `src/middlewares/`, `src/models/`, `src/routes/`, `src/services/`, `src/utils/`, `tests/`, `Dockerfile`, `package.json`, `tsconfig.json`).
+- Configured `AGENTS.md` and `.agents/skills/` with `ponytail`, `agent-skill`, Night Watch domain skills, QA skills, and security-audit skills.
+- Added `DEVELOPER_RULES.md` and `CHANGELOG.md`.
+- Updated `.gitignore`, `.env`, `.env.example`, and `src/config/env.config.ts`.
+- Fixed YAML frontmatter on `offensive-fast-checking` and `offensive-race-condition` skills so all 22 workspace skills are valid.
