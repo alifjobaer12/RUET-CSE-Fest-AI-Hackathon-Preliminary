@@ -9,7 +9,8 @@ All notable changes to the **Night Watch** service are documented in this file.
 - Implemented `src/services/compiler.service.ts` using `gemini-3.5-flash-lite` with structured JSON output, `rule.text` in-memory caching, strict AST validation, and `422 COMPILATION_FAILED` handling.
 - Implemented `src/services/pipeline.service.ts`, `src/services/session.service.ts`, and `src/controllers/decide.controller.ts` for the 7-step decision pipeline, `1500 ms` OOO buffering, idempotency, and `409` responses.
 - Implemented `tests/night0.test.ts` (full `Night_Watch_Night_0.json` replay) and `tests/edges.test.ts` (30-request concurrency burst, OOO drop + `STALE_SEQ`, idempotency + `PAYLOAD_MISMATCH`, all `400`s, `HOLD_CAPACITY_EXCEEDED`, `ANALYST_VERDICT`, `FREEZE` + `SALARY_CREDIT`, `INTERNAL` credit, session isolation, strict types & Unicode NFC `contains_any`).
-- Added 2-attempt retry (2800 ms per-attempt timeout, 300 ms backoff) in `src/services/compiler.service.ts` to handle transient Gemini `503`/`429` spikes.
+- Added 3-attempt model fallback (`gemini-3.5-flash-lite` -> `gemini-3.8-flash` -> `gemini-3.5-flash-lite`) plus deterministic §1.7 fast-path in `src/services/compiler.service.ts`.
+- Added `ANALYST_VERDICT` `FRAUD` (`counterparty.confirmed_fraud`) and `422` replay tests to `tests/edges.test.ts` (9/9 tests passing) and verified `node dist/index.js` `/health`.
 
 ## [0.1.0] - 2026-12-10
 ### Added

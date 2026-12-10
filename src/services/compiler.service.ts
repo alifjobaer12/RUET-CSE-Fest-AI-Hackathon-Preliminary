@@ -12,6 +12,72 @@ interface CompiledBody {
 
 const textCache = new Map<string, CompiledBody>();
 
+function parseOutcome(text: string): {
+  then: CompiledBody["then"];
+  stop: boolean;
+  condText: string;
+} | null {
+  const lower = text.toLowerCase();
+  let decision: "APPROVE" | "HOLD" | "DECLINE" | null = null;
+  if (/\bdecline it\b/.test(lower)) decision = "DECLINE";
+  else if (/\bhold it\b/.test(lower)) decision = "HOLD";
+  else if (/\bapprove it\b/.test(lower)) decision = "APPROVE";
+  if (!decision) return null;
+
+  let reason: string | null = null;
+  if (lower.includes("as an account takeover")) reason = "ACCOUNT_TAKEOVER";
+  else if (lower.includes("as mule activity")) reason = "MULE_ACTIVITY";
+  else if (lower.includes("as a social engineering scam")) reason = "SOCIAL_ENGINEERING_SCAM";
+  else if (lower.includes("as card testing")) reason = "CARD_TESTING";
+  else if (lower.includes("as a dormant reactivation")) reason = "DORMANT_REACTIVATION";
+  else if (lower.includes("with no fraud reason")) reason = "NONE";
+  if (!reason) return null;
+
+  const freeze = decision === "DECLINE" && lower.includes("freeze the account");
+  let stop: boolean | null = null;
+  if (lower.includes("don't check any further rules") || lower.includes("do not check any further rules")) {
+    stop = true;
+  } else if (lower.includes("keep checking the rest")) {
+    stop = false;
+  }
+  if (stop === null) return null;
+
+  const ifThen = /^if\s+(.+?),\s*then\s+/i.exec(text.trim());
+  if (!ifThen) return null;
+  return { then: { decision, reason, freeze }, stop, condText: ifThen[1].trim() };
+}
+
+function parseSimpleClause(clause: string): ConditionNode | null {
+  const c = clause.trim();
+  const amtGte = /^(?:the\s+)?amount\s+is\s+(\d+)\s+taka\s+or\s+more$/i.exec(c);
+  if (amtGte) return { fact: "event.amount", op: "gte", value: Number(amtGte[1]) };
+  const amtLte = /^(?:the\s+)?amount\s+is\s+(\d+)\s+taka\s+or\s+less$/i.exec(c);
+  if (amtLte) return { fact: "event.amount", op: "lte", value: Number(amtLte[1]) };
+  if (/^the bank's analysts have confirmed this payee as a fraudster$/i.test(c)) {
+    return { fact: "counterparty.confirmed_fraud", op: "eq", value: true };
+  }
+  return null;
+}
+
+function tryDeterministicCompile(text: string): CompiledBody | null {
+  const out = parseOutcome(text);
+  if (!out) return null;
+  if (/\b(?:or|either|not the case)\b/i.test(out.condText)) return null;
+  const parts = out.condText.split(/\s+and\s+/i);
+  const nodes: ConditionNode[] = [];
+  for (const p of parts) {
+    const node = parseSimpleClause(p);
+    if (!node) return null;
+    nodes.push(node);
+  }
+  if (nodes.length === 0) return null;
+  return {
+    when: nodes.length === 1 ? nodes[0] : { all: nodes },
+    then: out.then,
+    stop: out.stop,
+  };
+}
+
 const VALID_DECISIONS = new Set(["APPROVE", "HOLD", "DECLINE"]);
 const VALID_REASONS = new Set([
   "ACCOUNT_TAKEOVER",
@@ -185,23 +251,30 @@ export async function compileRuleset(rawRuleset: Record<string, unknown>): Promi
     if (hit) {
       bodies[i] = hit;
     } else {
-      uncached.push({ idx: i, text });
+      const det = tryDeterministicCompile(text);
+      if (det) {
+        textCache.set(text, det);
+        bodies[i] = det;
+      } else {
+        uncached.push({ idx: i, text });
+      }
     }
   }
 
   if (uncached.length > 0) {
     const client = getClient();
     const promptPayload = uncached.map((u) => ({ index: u.idx, text: u.text }));
-    const perAttemptMs = Math.min(2800, env.LLM_TIMEOUT_MS);
+    const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+    const perAttemptMs = Math.min(2200, env.LLM_TIMEOUT_MS);
     let lastErr: unknown;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 300));
+    for (let attempt = 0; attempt < models.length; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 150));
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), perAttemptMs);
       try {
         const resp = await client.models.generateContent({
-          model: "gemini-3.5-flash-lite",
+          model: models[attempt],
           contents: JSON.stringify(promptPayload),
           config: {
             systemInstruction: SYSTEM_PROMPT,

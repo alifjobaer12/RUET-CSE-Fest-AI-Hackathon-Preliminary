@@ -243,6 +243,97 @@ describe("Night Watch Edge Cases", () => {
     expect(rIso.body.balance_after).toBe(9900);
   }, 15000);
 
+  it("handles ANALYST_VERDICT FRAUD (releases HOLD + sets counterparty.confirmed_fraud) and 422 semantics", async () => {
+    const rules = [
+      {
+        id: "R-HOLD-ALL",
+        priority: 10,
+        enabled: true,
+        text: "If the amount is 1000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest.",
+      },
+      {
+        id: "R-CONFIRMED",
+        priority: 5,
+        enabled: true,
+        text: "If the bank's analysts have confirmed this payee as a fraudster, then decline it as mule activity, and don't check any further rules.",
+      },
+    ];
+
+    await request(app).post("/decide").send(makeSessionStart("S-VER", 10000, 5, 200, rules));
+
+    // seq 2: 1500 to X-FRAUD -> HOLD (balance 8500)
+    const r2 = await request(app).post("/decide").send(makeTransfer("S-VER", 2, 1500, "NPSB", "X-FRAUD"));
+    expect(r2.status).toBe(200);
+    expect(r2.body.decision).toBe("HOLD");
+    expect(r2.body.balance_after).toBe(8500);
+    expect(r2.body.facts["counterparty.confirmed_fraud"]).toBe(false);
+
+    // seq 3: ANALYST_VERDICT FRAUD on seq 2 -> releases 1500 back to A-1, marks X-FRAUD
+    const r3 = await request(app).post("/decide").send({
+      session_id: "S-VER",
+      seq: 3,
+      type: "ANALYST_VERDICT",
+      ts: TS(3),
+      received_at: TS(3),
+      ref_seq: 2,
+      verdict: "FRAUD",
+    });
+    expect(r3.status).toBe(200);
+
+    // seq 4: 500 to X-FRAUD -> DECLINE by R-CONFIRMED, balance restored to 10000
+    const r4 = await request(app).post("/decide").send(makeTransfer("S-VER", 4, 500, "NPSB", "X-FRAUD"));
+    expect(r4.status).toBe(200);
+    expect(r4.body.decision).toBe("DECLINE");
+    expect(r4.body.matched_rules).toEqual(["R-CONFIRMED"]);
+    expect(r4.body.balance_after).toBe(10000);
+    expect(r4.body.facts["counterparty.confirmed_fraud"]).toBe(true);
+
+    // seq 5: RULES_UPDATE with malformed rule object missing text -> still compiles or triggers 422 if uncompilable
+    // Force 422 by temporarily clearing GEMINI_API_KEY
+    const prevKey = process.env.GEMINI_API_KEY;
+    const { env } = await import("../src/config/env.config");
+    const prevEnvKey = env.GEMINI_API_KEY;
+    env.GEMINI_API_KEY = "";
+    try {
+      const badUpdate = {
+        session_id: "S-VER",
+        seq: 5,
+        type: "RULES_UPDATE",
+        ts: TS(5),
+        received_at: TS(5),
+        rules: {
+          version: "R-BAD",
+          default: { decision: "APPROVE", reason: "NONE" },
+          rules: [
+            {
+              id: "R-NEW",
+              priority: 1,
+              enabled: true,
+              text: "Some brand new uncached rule text 999999.",
+            },
+          ],
+        },
+      };
+      const r5 = await request(app).post("/decide").send(badUpdate);
+      expect(r5.status).toBe(422);
+      expect(r5.body).toEqual({ error: "COMPILATION_FAILED" });
+
+      // Duplicate of 422 replays 422
+      const r5Dup = await request(app).post("/decide").send(badUpdate);
+      expect(r5Dup.status).toBe(422);
+      expect(r5Dup.body).toEqual({ error: "COMPILATION_FAILED" });
+    } finally {
+      env.GEMINI_API_KEY = prevEnvKey;
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    }
+
+    // seq 6: previous ruleset (R-CONFIRMED) still in force!
+    const r6 = await request(app).post("/decide").send(makeTransfer("S-VER", 6, 500, "NPSB", "X-FRAUD"));
+    expect(r6.status).toBe(200);
+    expect(r6.body.decision).toBe("DECLINE");
+    expect(r6.body.matched_rules).toEqual(["R-CONFIRMED"]);
+  }, 15000);
+
   it("evaluates strict types, missing facts with not, and Unicode NFC contains_any", () => {
     const dummySession = { accounts: new Map(), history: [], confirmedFraudPayees: new Set() } as unknown as SessionState;
     const ev = { type: "TRANSFER", amount: 100, memo: "Café Bonus" };
