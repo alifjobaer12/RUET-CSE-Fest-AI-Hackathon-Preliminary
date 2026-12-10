@@ -11,6 +11,7 @@ All notable changes to the **Night Watch** service are documented in this file.
 - Implemented `tests/night0.test.ts` (full `Night_Watch_Night_0.json` replay) and `tests/edges.test.ts` (30-request concurrency burst, OOO drop + `STALE_SEQ`, idempotency + `PAYLOAD_MISMATCH`, all `400`s, `HOLD_CAPACITY_EXCEEDED`, `ANALYST_VERDICT`, `FREEZE` + `SALARY_CREDIT`, `INTERNAL` credit, session isolation, strict types & Unicode NFC `contains_any`).
 - Added 3-attempt model fallback (`gemini-3.5-flash-lite` -> `gemini-3.8-flash` -> `gemini-3.5-flash-lite`) plus deterministic §1.7 fast-path in `src/services/compiler.service.ts`.
 - Added `ANALYST_VERDICT` `FRAUD` (`counterparty.confirmed_fraud`) and `422` replay tests to `tests/edges.test.ts` (9/9 tests passing) and verified `node dist/index.js` `/health`.
+- Added Postman collection (`docs/Night_Watch.postman_collection.json`) and zero-dependency Swagger/OpenAPI docs (`src/config/swagger.config.ts`, `/openapi.json`, `/docs`).
 
 ## [0.1.0] - 2026-12-10
 ### Added
