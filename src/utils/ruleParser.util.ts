@@ -38,8 +38,8 @@ function parseOutcome(text: string): {
   }
   if (stop === null) return null;
 
-  // Form 1: "If <cond>, then <outcome>."
-  const ifThen = /^if\s+(.+?),\s*then\s+/i.exec(trimmed);
+  // Form 1: "If <cond>, [then] <outcome>."
+  const ifThen = /^if\s+(.+?),\s*(?:then\s+)?(?=(?:approve|hold|decline)\s+it\b)/i.exec(trimmed);
   if (ifThen) {
     return { then: { decision, reason, freeze }, stop, condText: ifThen[1].trim() };
   }
@@ -57,11 +57,11 @@ function parseOutcome(text: string): {
 
 function parseOpNum(phrase: string): { op: string; value: number } | null {
   let m: RegExpExecArray | null;
-  if ((m = /^(?:is\s+)?(-?\d+)\s+(?:taka|minutes|times)?\s*(?:ago\s+)?or\s+more$/i.exec(phrase)) ||
+  if ((m = /^(?:is\s+)?(-?\d+)\s+(?:taka|minutes|times)?\s*(?:ago\s+)?or\s+more(?:\s+(?:taka|minutes|times))?$/i.exec(phrase)) ||
       (m = /^(?:is\s+)?at\s+least\s+(-?\d+)(?:\s+(?:taka|minutes|times))?$/i.exec(phrase))) {
     return { op: "gte", value: Number(m[1]) };
   }
-  if ((m = /^(?:is\s+|was\s+)?(-?\d+)\s+(?:taka|minutes|times)?\s*(?:ago\s+)?or\s+less$/i.exec(phrase)) ||
+  if ((m = /^(?:is\s+|was\s+)?(-?\d+)\s+(?:taka|minutes|times)?\s*(?:ago\s+)?or\s+less(?:\s+(?:taka|minutes|times))?$/i.exec(phrase)) ||
       (m = /^(?:is\s+)?no\s+more\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times))?$/i.exec(phrase))) {
     return { op: "lte", value: Number(m[1]) };
   }
