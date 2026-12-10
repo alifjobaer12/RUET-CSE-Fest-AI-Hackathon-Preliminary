@@ -190,12 +190,15 @@ export async function compileRuleset(rawRuleset: Record<string, unknown>): Promi
   }
 
   if (uncached.length > 0) {
-    try {
-      const client = getClient();
-      const promptPayload = uncached.map((u) => ({ index: u.idx, text: u.text }));
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), env.LLM_TIMEOUT_MS);
+    const client = getClient();
+    const promptPayload = uncached.map((u) => ({ index: u.idx, text: u.text }));
+    const perAttemptMs = Math.min(2800, env.LLM_TIMEOUT_MS);
+    let lastErr: unknown;
 
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 300));
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), perAttemptMs);
       try {
         const resp = await client.models.generateContent({
           model: "gemini-3.5-flash-lite",
@@ -218,13 +221,19 @@ export async function compileRuleset(rawRuleset: Record<string, unknown>): Promi
           bodies[idx] = validated;
           textCache.set(String(rawRules[idx].text ?? ""), validated);
         }
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        console.error(`Rule compilation attempt ${attempt + 1} failed:`, err instanceof Error ? err.message : err);
       } finally {
         clearTimeout(timer);
       }
-    } catch (err) {
-      console.error("Rule compilation failed:", err instanceof Error ? err.message : err);
-      if (err instanceof CompilationError) throw err;
-      throw new CompilationError(String(err));
+    }
+
+    if (lastErr) {
+      if (lastErr instanceof CompilationError) throw lastErr;
+      throw new CompilationError(String(lastErr));
     }
   }
 

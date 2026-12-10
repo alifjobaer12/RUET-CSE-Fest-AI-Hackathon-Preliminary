@@ -2,10 +2,18 @@ import { describe, it, expect, beforeEach } from "vitest";
 import request from "supertest";
 import app from "../src/app";
 import { clearAllSessions } from "../src/services/session.service";
+import { evalCondition } from "../src/services/evaluator.service";
+import { SessionState } from "../src/models/session.model";
 
 const TS = (min: number) => `2026-12-10T22:${String(min).padStart(2, "0")}:00+06:00`;
 
-function makeSessionStart(sessionId: string, balance = 10000, holdCap = 1, gapMs = 200) {
+function makeSessionStart(
+  sessionId: string,
+  balance = 10000,
+  holdCap = 1,
+  gapMs = 200,
+  rules: Array<Record<string, unknown>> = []
+) {
   return {
     session_id: sessionId,
     seq: 1,
@@ -24,7 +32,7 @@ function makeSessionStart(sessionId: string, balance = 10000, holdCap = 1, gapMs
       rules: {
         version: "R-1",
         default: { decision: "APPROVE", reason: "NONE" },
-        rules: [],
+        rules,
       },
     },
   };
@@ -85,12 +93,10 @@ describe("Night Watch Edge Cases", () => {
   it("handles OOO drop after gap_timeout_ms and returns 409 STALE_SEQ", async () => {
     await request(app).post("/decide").send(makeSessionStart("S-OOO", 5000, 5, 150));
 
-    // Send seq 3 without seq 2; should wait ~150ms and succeed
     const r3 = await request(app).post("/decide").send(makeTransfer("S-OOO", 3, 500));
     expect(r3.status).toBe(200);
     expect(r3.body.balance_after).toBe(4500);
 
-    // Late seq 2 arrives -> 409 STALE_SEQ
     const r2 = await request(app).post("/decide").send(makeTransfer("S-OOO", 2, 500));
     expect(r2.status).toBe(409);
     expect(r2.body).toEqual({ error: "STALE_SEQ" });
@@ -104,12 +110,10 @@ describe("Night Watch Edge Cases", () => {
     expect(first.status).toBe(200);
     expect(first.body.balance_after).toBe(4000);
 
-    // Exact duplicate -> same response, no second debit
     const dup = await request(app).post("/decide").send(ev2);
     expect(dup.status).toBe(200);
     expect(dup.body).toEqual(first.body);
 
-    // Different payload with same seq -> 409 PAYLOAD_MISMATCH
     const mismatch = await request(app).post("/decide").send(makeTransfer("S-IDEM", 2, 2000));
     expect(mismatch.status).toBe(409);
     expect(mismatch.body).toEqual({ error: "PAYLOAD_MISMATCH" });
@@ -149,9 +153,110 @@ describe("Night Watch Edge Cases", () => {
     expect(unknownAcc.status).toBe(400);
     expect(unknownAcc.body).toEqual({ error: "UNKNOWN_ACCOUNT" });
 
-    // Valid seq 2 still works because 400s did not consume seq
     const ok = await request(app).post("/decide").send(makeTransfer("S-VAL", 2, 100));
     expect(ok.status).toBe(200);
     expect(ok.body.balance_after).toBe(4900);
+  });
+
+  it("enforces HOLD capacity, ANALYST_VERDICT (FRAUD/LEGIT), FREEZE, INTERNAL credit, and session isolation", async () => {
+    // Rules:
+    // R-HOLD (priority 10): amount >= 1000 and amount <= 2000 -> HOLD
+    // R-FREEZE (priority 20): amount >= 5000 -> DECLINE and freeze
+    const rules = [
+      {
+        id: "R-HOLD",
+        priority: 10,
+        enabled: true,
+        text: "If the amount is 1000 Taka or more and the amount is 2000 Taka or less, then hold it for the analysts as mule activity, and don't check any further rules.",
+      },
+      {
+        id: "R-FREEZE",
+        priority: 20,
+        enabled: true,
+        text: "If the amount is 5000 Taka or more, then decline it as an account takeover, freeze the account, and don't check any further rules.",
+      },
+    ];
+
+    await request(app).post("/decide").send(makeSessionStart("S-MECH", 10000, 1, 200, rules));
+
+    // seq 2: INTERNAL transfer 1500 -> HOLD (uses 1/1 capacity for hour 22)
+    const r2 = await request(app).post("/decide").send(makeTransfer("S-MECH", 2, 1500, "INTERNAL", "A-2"));
+    expect(r2.status).toBe(200);
+    expect(r2.body.decision).toBe("HOLD");
+    expect(r2.body.balance_after).toBe(8500);
+
+    // seq 3: transfer 1500 -> HOLD_CAPACITY_EXCEEDED -> APPROVE, matched_rules stays ["R-HOLD"]
+    const r3 = await request(app).post("/decide").send(makeTransfer("S-MECH", 3, 1500));
+    expect(r3.status).toBe(200);
+    expect(r3.body.decision).toBe("APPROVE");
+    expect(r3.body.reason_codes).toEqual(["HOLD_CAPACITY_EXCEEDED"]);
+    expect(r3.body.matched_rules).toEqual(["R-HOLD"]);
+    expect(r3.body.balance_after).toBe(7000);
+
+    // seq 4: ANALYST_VERDICT LEGIT on seq 2 -> credits A-2 (1500)
+    const r4 = await request(app).post("/decide").send({
+      session_id: "S-MECH",
+      seq: 4,
+      type: "ANALYST_VERDICT",
+      ts: TS(4),
+      received_at: TS(4),
+      ref_seq: 2,
+      verdict: "LEGIT",
+    });
+    expect(r4.status).toBe(200);
+    expect(r4.body.decision).toBe("ACK");
+
+    // seq 5: transfer 5000 -> DECLINE + FREEZE A-1
+    const r5 = await request(app).post("/decide").send(makeTransfer("S-MECH", 5, 5000));
+    expect(r5.status).toBe(200);
+    expect(r5.body.decision).toBe("DECLINE");
+    expect(r5.body.actions).toEqual([{ type: "FREEZE", account_id: "A-1" }]);
+    expect(r5.body.balance_after).toBe(7000);
+
+    // seq 6: subsequent money-out on frozen A-1 -> DECLINE ACCOUNT_FROZEN
+    const r6 = await request(app).post("/decide").send(makeTransfer("S-MECH", 6, 100));
+    expect(r6.status).toBe(200);
+    expect(r6.body.decision).toBe("DECLINE");
+    expect(r6.body.reason_codes).toEqual(["ACCOUNT_FROZEN"]);
+
+    // seq 7: SALARY_CREDIT still credits frozen A-1!
+    const r7 = await request(app).post("/decide").send({
+      session_id: "S-MECH",
+      seq: 7,
+      type: "SALARY_CREDIT",
+      ts: TS(7),
+      received_at: TS(7),
+      customer: makeTransfer("S-MECH", 7, 100).customer,
+      account_id: "A-1",
+      amount: 1000,
+      source: "Employer",
+    });
+    expect(r7.status).toBe(200);
+    expect(r7.body.decision).toBe("APPROVE");
+    expect(r7.body.balance_after).toBe(8000);
+
+    // Separate session S-ISO is completely isolated (A-1 not frozen, balance 10000)
+    await request(app).post("/decide").send(makeSessionStart("S-ISO", 10000, 1, 200));
+    const rIso = await request(app).post("/decide").send(makeTransfer("S-ISO", 2, 100));
+    expect(rIso.status).toBe(200);
+    expect(rIso.body.decision).toBe("APPROVE");
+    expect(rIso.body.balance_after).toBe(9900);
+  }, 15000);
+
+  it("evaluates strict types, missing facts with not, and Unicode NFC contains_any", () => {
+    const dummySession = { accounts: new Map(), history: [], confirmedFraudPayees: new Set() } as unknown as SessionState;
+    const ev = { type: "TRANSFER", amount: 100, memo: "Café Bonus" };
+
+    // boolean vs number strict check
+    expect(evalCondition({ fact: "event.amount", op: "eq", value: true }, ev, dummySession, new Map())).toBe(false);
+    // missing fact with neq is false, wrapped in not is true
+    expect(evalCondition({ fact: "event.nonexistent", op: "neq", value: "x" }, ev, dummySession, new Map())).toBe(false);
+    expect(
+      evalCondition({ not: { fact: "event.nonexistent", op: "neq", value: "x" } }, ev, dummySession, new Map())
+    ).toBe(true);
+    // NFC normalization + case-insensitive contains_any
+    expect(
+      evalCondition({ fact: "event.memo", op: "contains_any", value: ["cafe\u0301"] }, ev, dummySession, new Map())
+    ).toBe(true);
   });
 });
