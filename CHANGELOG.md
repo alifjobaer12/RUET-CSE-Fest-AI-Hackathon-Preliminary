@@ -19,6 +19,7 @@ All notable changes to the **Night Watch** service are documented in this file.
 - Fixed deterministic §1.7 parser (`src/utils/ruleParser.util.ts`) for optional `then` and trailing `times`/`taka`/`minutes` units, eliminating Gemini `503` dependency on standard rules (`Night_Watch_Night_0.json` now runs in `125 ms`).
 - Expanded `src/utils/ruleParser.util.ts` with `eq`/`neq`, `event.memo` `contains_any`, `event.rail`, `event.customer.segment` (`ELDERLY`), and `event.customer.age_band` (`60+`), plus unit tests in `tests/edges.test.ts`.
 - Added `tests/features.test.ts` (all 8 built-in facts + sliding-window `f.*` features) and `docs/VIDEO_SCRIPT.md` for the submission walkthrough.
+- Added `README.md` documenting architecture, setup, Docker, Vercel + MongoDB deployment, and test instructions.
 
 ## [0.1.0] - 2026-12-10
 ### Added
