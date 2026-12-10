@@ -13,6 +13,8 @@ All notable changes to the **Night Watch** service are documented in this file.
 - Added `ANALYST_VERDICT` `FRAUD` (`counterparty.confirmed_fraud`) and `422` replay tests to `tests/edges.test.ts` (9/9 tests passing) and verified `node dist/index.js` `/health`.
 - Added Postman collection (`docs/Night_Watch.postman_collection.json`) and zero-dependency Swagger/OpenAPI docs (`src/config/swagger.config.ts`, `/openapi.json`, `/docs`).
 - Externalized all Gemini settings (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `LLM_TIMEOUT_MS`, `LLM_MAX_RETRIES`, `LLM_RETRY_DELAY_MS`, `LLM_TEMPERATURE`) into `.env`, `.env.example`, `src/config/env.config.ts`, and `src/services/compiler.service.ts`.
+- Added deterministic §1.7 rule parser (`src/utils/ruleParser.util.ts`) as zero-latency primary compiler before Gemini fallback.
+- Removed hardcoded `ENV` variables from `Dockerfile`; container now reads all runtime variables (including `GEMINI_API_KEY`) from `.env` via `docker-compose.yml` (`env_file: .env`) or `--env-file .env`.
 
 ## [0.1.0] - 2026-12-10
 ### Added

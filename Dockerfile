@@ -12,9 +12,8 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
 
-ENV NODE_ENV=production
-ENV PORT=8000
 EXPOSE 8000
 
 # Single Node.js process keeps in-memory session_id state shared
+# Pass runtime variables via: docker run --env-file .env ... or docker compose up
 CMD ["node", "dist/index.js"]

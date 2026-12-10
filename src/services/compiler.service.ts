@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.config";
 import { CompiledRule, CompiledRuleset, ConditionNode } from "../models/session.model";
+import { tryDeterministicCompile } from "../utils/ruleParser.util";
 
 export class CompilationError extends Error {}
 
@@ -11,72 +12,6 @@ interface CompiledBody {
 }
 
 const textCache = new Map<string, CompiledBody>();
-
-function parseOutcome(text: string): {
-  then: CompiledBody["then"];
-  stop: boolean;
-  condText: string;
-} | null {
-  const lower = text.toLowerCase();
-  let decision: "APPROVE" | "HOLD" | "DECLINE" | null = null;
-  if (/\bdecline it\b/.test(lower)) decision = "DECLINE";
-  else if (/\bhold it\b/.test(lower)) decision = "HOLD";
-  else if (/\bapprove it\b/.test(lower)) decision = "APPROVE";
-  if (!decision) return null;
-
-  let reason: string | null = null;
-  if (lower.includes("as an account takeover")) reason = "ACCOUNT_TAKEOVER";
-  else if (lower.includes("as mule activity")) reason = "MULE_ACTIVITY";
-  else if (lower.includes("as a social engineering scam")) reason = "SOCIAL_ENGINEERING_SCAM";
-  else if (lower.includes("as card testing")) reason = "CARD_TESTING";
-  else if (lower.includes("as a dormant reactivation")) reason = "DORMANT_REACTIVATION";
-  else if (lower.includes("with no fraud reason")) reason = "NONE";
-  if (!reason) return null;
-
-  const freeze = decision === "DECLINE" && lower.includes("freeze the account");
-  let stop: boolean | null = null;
-  if (lower.includes("don't check any further rules") || lower.includes("do not check any further rules")) {
-    stop = true;
-  } else if (lower.includes("keep checking the rest")) {
-    stop = false;
-  }
-  if (stop === null) return null;
-
-  const ifThen = /^if\s+(.+?),\s*then\s+/i.exec(text.trim());
-  if (!ifThen) return null;
-  return { then: { decision, reason, freeze }, stop, condText: ifThen[1].trim() };
-}
-
-function parseSimpleClause(clause: string): ConditionNode | null {
-  const c = clause.trim();
-  const amtGte = /^(?:the\s+)?amount\s+is\s+(\d+)\s+taka\s+or\s+more$/i.exec(c);
-  if (amtGte) return { fact: "event.amount", op: "gte", value: Number(amtGte[1]) };
-  const amtLte = /^(?:the\s+)?amount\s+is\s+(\d+)\s+taka\s+or\s+less$/i.exec(c);
-  if (amtLte) return { fact: "event.amount", op: "lte", value: Number(amtLte[1]) };
-  if (/^the bank's analysts have confirmed this payee as a fraudster$/i.test(c)) {
-    return { fact: "counterparty.confirmed_fraud", op: "eq", value: true };
-  }
-  return null;
-}
-
-function tryDeterministicCompile(text: string): CompiledBody | null {
-  const out = parseOutcome(text);
-  if (!out) return null;
-  if (/\b(?:either|not the case)\b|\bor\b(?!\s+(?:more|less)\b)/i.test(out.condText)) return null;
-  const parts = out.condText.split(/\s+and\s+/i);
-  const nodes: ConditionNode[] = [];
-  for (const p of parts) {
-    const node = parseSimpleClause(p);
-    if (!node) return null;
-    nodes.push(node);
-  }
-  if (nodes.length === 0) return null;
-  return {
-    when: nodes.length === 1 ? nodes[0] : { all: nodes },
-    then: out.then,
-    stop: out.stop,
-  };
-}
 
 const VALID_DECISIONS = new Set(["APPROVE", "HOLD", "DECLINE"]);
 const VALID_REASONS = new Set([
