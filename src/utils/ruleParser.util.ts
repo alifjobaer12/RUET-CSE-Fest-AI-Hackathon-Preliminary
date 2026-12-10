@@ -57,19 +57,25 @@ function parseOutcome(text: string): {
 
 function parseOpNum(phrase: string): { op: string; value: number } | null {
   let m: RegExpExecArray | null;
-  if ((m = /^(?:is\s+)?(-?\d+)\s+(?:taka|minutes|times)?\s*(?:ago\s+)?or\s+more(?:\s+(?:taka|minutes|times))?$/i.exec(phrase)) ||
-      (m = /^(?:is\s+)?at\s+least\s+(-?\d+)(?:\s+(?:taka|minutes|times))?$/i.exec(phrase))) {
+  if ((m = /^(?:is\s+)?(-?\d+)\s+(?:taka|minutes|times|days)?\s*(?:ago\s+)?or\s+more(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase)) ||
+      (m = /^(?:is\s+)?at\s+least\s+(-?\d+)(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase))) {
     return { op: "gte", value: Number(m[1]) };
   }
-  if ((m = /^(?:is\s+|was\s+)?(-?\d+)\s+(?:taka|minutes|times)?\s*(?:ago\s+)?or\s+less(?:\s+(?:taka|minutes|times))?$/i.exec(phrase)) ||
-      (m = /^(?:is\s+)?no\s+more\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times))?$/i.exec(phrase))) {
+  if ((m = /^(?:is\s+|was\s+)?(-?\d+)\s+(?:taka|minutes|times|days)?\s*(?:ago\s+)?or\s+less(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase)) ||
+      (m = /^(?:is\s+)?no\s+more\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase))) {
     return { op: "lte", value: Number(m[1]) };
   }
-  if ((m = /^(?:is\s+)?more\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times))?$/i.exec(phrase))) {
+  if ((m = /^(?:is\s+)?more\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase))) {
     return { op: "gt", value: Number(m[1]) };
   }
-  if ((m = /^(?:is\s+)?less\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times))?$/i.exec(phrase))) {
+  if ((m = /^(?:is\s+)?less\s+than\s+(-?\d+)(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase))) {
     return { op: "lt", value: Number(m[1]) };
+  }
+  if ((m = /^(?:is\s+not\s+equal\s+to|is\s+something\s+other\s+than)\s+(-?\d+)(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase))) {
+    return { op: "neq", value: Number(m[1]) };
+  }
+  if ((m = /^(?:is|equals)\s+(-?\d+)(?:\s+(?:taka|minutes|times|days))?$/i.exec(phrase))) {
+    return { op: "eq", value: Number(m[1]) };
   }
   return null;
 }
@@ -129,6 +135,27 @@ function parseAtomic(raw: string): ConditionNode | null {
       if (w === 25) return { fact: "f.failed_25m", op: num.op, value: num.value };
       if ([20, 30, 45, 60].includes(w)) return { fact: `f.failed_logins_${w}m`, op: num.op, value: num.value };
     }
+  }
+
+  // Memo contains_any ignoring case
+  if ((m = /^(?:the\s+)?memo\s+contains\s+any\s+of\s+these,\s*ignoring\s+case:\s*(.+)$/i.exec(c))) {
+    const quoted = Array.from(m[1].matchAll(/"([^"]*)"/g)).map((x) => x[1]);
+    if (quoted.length > 0) return { fact: "event.memo", op: "contains_any", value: quoted };
+  }
+
+  // Rail
+  if ((m = /^(?:it(?:'s|\s+is)\s+)?sent\s+by\s+(NPSB|BEFTN|RTGS|INTERNAL)$/i.exec(c))) {
+    return { fact: "event.rail", op: "eq", value: m[1].toUpperCase() };
+  }
+
+  // Customer segment
+  if (/^(?:the\s+customer\s+is\s+(?:an?\s+)?elderly(?:\s+customer)?|elderly\s+customers?)$/i.test(c)) {
+    return { fact: "event.customer.segment", op: "eq", value: "ELDERLY" };
+  }
+
+  // Age band 60+
+  if (/^(?:the\s+customer\s+is\s+)?aged\s+60\s+or\s+more$/i.test(c)) {
+    return { fact: "event.customer.age_band", op: "eq", value: "60+" };
   }
 
   return null;

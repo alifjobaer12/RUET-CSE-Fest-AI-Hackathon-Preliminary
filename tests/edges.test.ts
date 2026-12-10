@@ -4,6 +4,7 @@ import app from "../src/app";
 import { clearAllSessions } from "../src/services/session.service";
 import { evalCondition } from "../src/services/evaluator.service";
 import { SessionState } from "../src/models/session.model";
+import { tryDeterministicCompile } from "../src/utils/ruleParser.util";
 
 const TS = (min: number) => `2026-12-10T22:${String(min).padStart(2, "0")}:00+06:00`;
 
@@ -349,5 +350,35 @@ describe("Night Watch Edge Cases", () => {
     expect(
       evalCondition({ fact: "event.memo", op: "contains_any", value: ["cafe\u0301"] }, ev, dummySession, new Map())
     ).toBe(true);
+  });
+
+  it("deterministically compiles common §1.7 patterns without LLM", () => {
+    const r1 = tryDeterministicCompile(
+      'If the customer is aged 60 or more and the memo contains any of these, ignoring case: "invest", "urgent", then hold it for the analysts as a social engineering scam, and keep checking the rest.'
+    );
+    expect(r1).toEqual({
+      when: {
+        all: [
+          { fact: "event.customer.age_band", op: "eq", value: "60+" },
+          { fact: "event.memo", op: "contains_any", value: ["invest", "urgent"] },
+        ],
+      },
+      then: { decision: "HOLD", reason: "SOCIAL_ENGINEERING_SCAM", freeze: false },
+      stop: false,
+    });
+
+    const r2 = tryDeterministicCompile(
+      "If it's sent by RTGS and the amount is not equal to 1000, then approve it with no fraud reason, and don't check any further rules."
+    );
+    expect(r2).toEqual({
+      when: {
+        all: [
+          { fact: "event.rail", op: "eq", value: "RTGS" },
+          { fact: "event.amount", op: "neq", value: 1000 },
+        ],
+      },
+      then: { decision: "APPROVE", reason: "NONE", freeze: false },
+      stop: true,
+    });
   });
 });
